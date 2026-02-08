@@ -1,0 +1,947 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EV Charging Protocol Simulator</title>
+    
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts: Sarabun -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700;800&display=swap" rel="stylesheet">
+
+    <style>
+        body {
+            font-family: 'Sarabun', sans-serif;
+            background-color: #020617; /* slate-950 */
+            color: #f1f5f9; /* slate-100 */
+            height: 100vh;
+            width: 100vw;
+            overflow: hidden; /* No Scrollbar */
+        }
+        
+        /* Custom Utilities */
+        .font-thai {
+            font-family: 'Sarabun', sans-serif;
+        }
+
+        .holographic-text {
+            background: linear-gradient(90deg, #fff, #00f3ff, #fff);
+            background-size: 200% auto;
+            background-clip: text;
+            -webkit-background-clip: text;
+            color: transparent;
+            animation: shine 3s linear infinite;
+        }
+        @keyframes shine {
+            to {
+                background-position: 200% center;
+            }
+        }
+
+        @keyframes dash {
+            to {
+                stroke-dashoffset: -200;
+            }
+        }
+
+        @keyframes pulse-glow {
+            0%, 100% { filter: drop-shadow(0 0 5px currentColor); opacity: 0.8; }
+            50% { filter: drop-shadow(0 0 15px currentColor); opacity: 1; }
+        }
+
+        @keyframes scanline {
+            0% { transform: translateY(-100%); opacity: 0; }
+            50% { opacity: 1; }
+            100% { transform: translateY(100%); opacity: 0; }
+        }
+
+        /* Sound Wave Animation */
+        @keyframes sound {
+            0% { height: 2px; opacity: 0.5; }
+            100% { height: 100%; opacity: 1; }
+        }
+        .bar {
+            width: 3px;
+            background: #22d3ee;
+            border-radius: 9999px;
+            animation: sound 0.5s ease-in-out infinite alternate;
+        }
+        .bar:nth-child(odd) { animation-duration: 0.4s; }
+        .bar:nth-child(2n) { animation-duration: 0.3s; }
+        .bar:nth-child(3n) { animation-duration: 0.5s; }
+        
+        /* Hide Scrollbar explicitly */
+        ::-webkit-scrollbar {
+            display: none;
+        }
+        * {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        
+        /* Scrollbar for specific overflow areas */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 4px;
+            display: block;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #0f172a; 
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #334155; 
+            border-radius: 2px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #475569; 
+        }
+    </style>
+</head>
+<body>
+    <div id="root" class="h-full w-full"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+        const apiKey = ""; // System provided API Key variable
+
+        // --- INTERNAL ICON LIBRARY ---
+        const ICON_PATHS = {
+            Zap: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />',
+            Activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+            BatteryCharging: '<path d="M15 7h1a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-2"/><path d="M6 7H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h1"/><path d="m11 7-3 5h4l-3 5"/><line x1="22" x2="22" y1="11" y2="13"/>',
+            CheckCircle2: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+            AlertTriangle: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" x2="12" y1="9" y2="13"/><line x1="12" x2="12.01" y1="17" y2="17"/>',
+            Monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
+            Plug: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+            Cpu: '<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/>',
+            Info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+            Fan: '<path d="M10.827 16.379a6.082 6.082 0 0 1-8.618-7.002l5.412 1.45a6.082 6.082 0 0 1 7.002-8.618l-1.45 5.412a6.082 6.082 0 0 1 8.618 7.002l-5.412-1.45a6.082 6.082 0 0 1-7.002 8.618l1.45-5.412Z"/>',
+            Skull: '<circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><path d="M8 20v2h8v-2"/><path d="m12.5 17-.5-1-.5 1h1Z"/><path d="M16 20a2 2 0 0 0 1.56-3.25 8 8 0 1 0-11.12 0A2 2 0 0 0 8 20"/>',
+            ZapOff: '<polyline points="12.41 6.75 13 2 10.57 4.92"/><polyline points="18.57 12.91 21 10 15.66 10"/><polyline points="8 8 3 14 12 14 11 22 16 16"/><line x1="1" x2="23" y1="1" y2="23"/>',
+            MessageSquare: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+            Gauge: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
+            Sliders: '<line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="2" x2="6" y1="14" y2="14"/><line x1="10" x2="14" y1="8" y2="8"/><line x1="18" x2="22" y1="16" y2="16"/>',
+            Sparkles: '<path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/>',
+            Volume2: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" /><path d="M19.07 4.93a10 10 0 0 1 0 14.14" />',
+            Settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.47a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>'
+        };
+
+        const LucideIcon = ({ name, size = 20, className = "", ...props }) => {
+            const svgContent = ICON_PATHS[name];
+            if (!svgContent) return null;
+            return (
+                <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} {...props} dangerouslySetInnerHTML={{ __html: svgContent }} />
+            );
+        };
+
+        const Zap = (p) => <LucideIcon name="Zap" {...p} />;
+        const Activity = (p) => <LucideIcon name="Activity" {...p} />;
+        const BatteryCharging = (p) => <LucideIcon name="BatteryCharging" {...p} />;
+        const CheckCircle2 = (p) => <LucideIcon name="CheckCircle2" {...p} />;
+        const AlertTriangle = (p) => <LucideIcon name="AlertTriangle" {...p} />;
+        const Monitor = (p) => <LucideIcon name="Monitor" {...p} />;
+        const Plug = (p) => <LucideIcon name="Plug" {...p} />;
+        const Cpu = (p) => <LucideIcon name="Cpu" {...p} />;
+        const Info = (p) => <LucideIcon name="Info" {...p} />;
+        const Fan = (p) => <LucideIcon name="Fan" {...p} />;
+        const Skull = (p) => <LucideIcon name="Skull" {...p} />;
+        const ZapOff = (p) => <LucideIcon name="ZapOff" {...p} />;
+        const MessageSquare = (p) => <LucideIcon name="MessageSquare" {...p} />;
+        const Gauge = (p) => <LucideIcon name="Gauge" {...p} />;
+        const Sliders = (p) => <LucideIcon name="Sliders" {...p} />;
+        const Sparkles = (p) => <LucideIcon name="Sparkles" {...p} />;
+        const Volume2 = (p) => <LucideIcon name="Volume2" {...p} />;
+        const Settings = (p) => <LucideIcon name="Settings" {...p} />;
+
+        // 1. Background Grid Effect
+        const CyberBackground = () => (
+        <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden bg-slate-950">
+            <div className="absolute inset-0" 
+            style={{
+                backgroundImage: `linear-gradient(rgba(0, 243, 255, 0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(0, 243, 255, 0.03) 1px, transparent 1px)`,
+                backgroundSize: '40px 40px'
+            }}
+            />
+            <div className="absolute inset-0 bg-gradient-to-b from-slate-950 via-transparent to-slate-950/80"></div>
+            <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-blue-500/10 rounded-full blur-3xl animate-pulse"></div>
+            <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-green-500/10 rounded-full blur-3xl animate-pulse delay-1000"></div>
+        </div>
+        );
+
+        // 2. Neon Card Container
+        const NeonCard = ({ children, title, color = "blue", className = "", contentClassName = "" }) => {
+            const styles = {
+                blue: "border-cyan-500 shadow-[0_0_10px_rgba(6,182,212,0.2)] text-cyan-400",
+                green: "border-green-500 shadow-[0_0_10px_rgba(34,197,94,0.2)] text-green-400",
+                orange: "border-orange-500 shadow-[0_0_10px_rgba(249,115,22,0.2)] text-orange-400",
+                red: "border-red-500 shadow-[0_0_10px_rgba(239,68,68,0.2)] text-red-400",
+                purple: "border-purple-500 shadow-[0_0_10px_rgba(168,85,247,0.2)] text-purple-400",
+                sky: "border-sky-500 shadow-[0_0_10px_rgba(14,165,233,0.2)] text-sky-400"
+            };
+
+            const selectedStyle = styles[color] || styles.blue;
+            const borderColor = selectedStyle.split(' ')[0];
+            const textColor = selectedStyle.split(' ').pop();
+
+            return (
+                <div className={`relative bg-slate-900/90 backdrop-blur-md border ${borderColor.replace('text-', '')} ${selectedStyle} rounded-xl p-3 flex flex-col overflow-hidden ${className}`}>
+                    <div className="absolute top-0 left-0 w-full h-0.5 bg-gradient-to-r from-transparent via-white/20 to-transparent opacity-50"></div>
+                    <h3 className={`flex-none font-mono uppercase tracking-widest text-sm font-bold mb-2 flex items-center gap-2 ${textColor}`}>
+                        {title}
+                    </h3>
+                    <div className={`flex-1 min-h-0 text-slate-100 ${contentClassName}`}>
+                        {children}
+                    </div>
+                </div>
+            );
+        };
+
+        // 3. Main EV Visual
+        const GlowingEV = ({ state, currentLimit, batteryLevel }) => {
+            const isCharging = state === 'C' || state === 'D';
+            const isError = state === 'E' || state === 'F';
+            const isFan = state === 'D';
+            
+            const flowSpeed = currentLimit > 0 ? (32 / Math.max(currentLimit, 5)) * 0.8 : 0;
+            const animDuration = `${flowSpeed}s`;
+            const trailWidth = Math.max(2, currentLimit / 5);
+            const intensity = Math.min(1, currentLimit / 32 + 0.4);
+
+            const cablePath = "M 90 140 C 95 220, 160 240, 200 210 S 280 240, 305 170";
+
+            return (
+                <div className="relative w-full h-full flex items-center justify-center bg-[#050505] overflow-hidden rounded-lg border border-slate-800 shadow-2xl">
+                    <div className="absolute inset-0 opacity-30 pointer-events-none">
+                        <svg width="100%" height="100%">
+                            <defs>
+                                <pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse">
+                                    <path d="M 50 0 L 0 0 0 50" fill="none" stroke="#22d3ee" strokeWidth="0.5" strokeOpacity="0.1"/>
+                                </pattern>
+                                <filter id="bgBlur">
+                                    <feGaussianBlur stdDeviation="5" />
+                                </filter>
+                            </defs>
+                            <rect width="100%" height="100%" fill="url(#grid)" />
+                            <path d="M -50 100 Q 250 0 550 150" stroke="#22c55e" strokeWidth="20" fill="none" opacity="0.05" filter="url(#bgBlur)" />
+                            <path d="M -50 200 Q 250 300 550 50" stroke="#3b82f6" strokeWidth="30" fill="none" opacity="0.05" filter="url(#bgBlur)" />
+                        </svg>
+                    </div>
+                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_0%,#000000_100%)] opacity-80"></div>
+                    <svg className="w-full h-full z-10" viewBox="0 0 600 300" preserveAspectRatio="xMidYMid meet">
+                        <defs>
+                            <filter id="lightGlow" x="-50%" y="-50%" width="200%" height="200%">
+                                <feGaussianBlur stdDeviation="2" result="blur"/>
+                                <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 18 -7" result="goo" />
+                                <feGaussianBlur stdDeviation="5" result="softGlow"/>
+                                <feMerge>
+                                    <feMergeNode in="softGlow"/>
+                                    <feMergeNode in="goo"/>
+                                    <feMergeNode in="SourceGraphic"/>
+                                </feMerge>
+                            </filter>
+                            <filter id="carShadow" x="-50%" y="-50%" width="200%" height="200%">
+                                <feGaussianBlur stdDeviation="4" />
+                            </filter>
+                            <linearGradient id="cableGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                                <stop offset="0%" stopColor="#00ffcc" />
+                                <stop offset="100%" stopColor="#00ff00" />
+                            </linearGradient>
+                            <linearGradient id="carBodyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                                <stop offset="0%" stopColor="#e2e8f0" />
+                                <stop offset="40%" stopColor="#475569" />
+                                <stop offset="100%" stopColor="#0f172a" />
+                            </linearGradient>
+                            <linearGradient id="carGlassGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                                <stop offset="0%" stopColor="#000000" />
+                                <stop offset="50%" stopColor="#1e293b" />
+                                <stop offset="100%" stopColor="#0f172a" />
+                            </linearGradient>
+                            <linearGradient id="rimGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stopColor="#94a3b8" />
+                                <stop offset="100%" stopColor="#334155" />
+                            </linearGradient>
+                        </defs>
+                        <g transform="rotate(-2 250 50)" opacity="0.6">
+                            <text x="260" y="60" textAnchor="middle" fill="none" stroke="#00f3ff" strokeWidth="1" fontSize="48" fontFamily="Impact, sans-serif" style={{letterSpacing: '2px', filter: 'drop-shadow(0 0 5px #00f3ff)'}} className="animate-pulse">EV POWER</text>
+                            <path d="M 140 50 Q 180 30 220 50" stroke="#00f3ff" strokeWidth="2" fill="none" filter="url(#lightGlow)" strokeDasharray="10 5" opacity="0.5"/>
+                        </g>
+                        <g transform="translate(80, 120)">
+                            <rect x="-15" y="-80" width="30" height="160" rx="5" fill="#1e293b" stroke="#334155" strokeWidth="1" />
+                            <rect x="-10" y="-70" width="20" height="140" rx="2" fill="#0f172a" />
+                            <rect x="-2" y="-80" width="4" height="160" fill={isError ? '#ef4444' : (isCharging ? '#00f3ff' : '#334155')} filter="url(#lightGlow)" className="transition-colors duration-500" />
+                            <circle cx="0" cy="-40" r="6" fill="#000000" stroke="#334155" strokeWidth="1" />
+                            <circle cx="0" cy="-40" r="3" fill={isCharging ? '#00ff00' : (state === 'B' ? '#f97316' : '#334155')} filter="url(#lightGlow)"><animate attributeName="opacity" values="0.5;1;0.5" dur="1.5s" repeatCount="indefinite" /></circle>
+                            {state === 'D' && (
+                                <g transform="translate(0, 30)">
+                                    <circle r="14" fill="#0f172a" stroke="#0ea5e9" strokeWidth="1" />
+                                    <g><animateTransform attributeName="transform" type="rotate" from="0 0 0" to="360 0 0" dur="0.25s" repeatCount="indefinite" /><path d="M0 0 L0 -12 A4 4 0 0 1 4 -8 Z" fill="#38bdf8" opacity="0.8" /><path d="M0 0 L12 0 A4 4 0 0 1 8 4 Z" fill="#38bdf8" opacity="0.8" /><path d="M0 0 L0 12 A4 4 0 0 1 -4 8 Z" fill="#38bdf8" opacity="0.8" /><path d="M0 0 L-12 0 A4 4 0 0 1 -8 -4 Z" fill="#38bdf8" opacity="0.8" /></g>
+                                    <circle r="2" fill="#e0f2fe" filter="url(#lightGlow)" />
+                                    <g opacity="0.6"><circle cx="-10" cy="-15" r="1" fill="#38bdf8"><animate attributeName="cy" values="-15;-25" dur="0.6s" repeatCount="indefinite" /><animate attributeName="opacity" values="1;0" dur="0.6s" repeatCount="indefinite" /></circle><circle cx="10" cy="-15" r="1" fill="#38bdf8"><animate attributeName="cy" values="-15;-25" dur="0.7s" repeatCount="indefinite" /><animate attributeName="opacity" values="1;0" dur="0.7s" repeatCount="indefinite" /></circle></g>
+                                </g>
+                            )}
+                        </g>
+                        <g transform="translate(380, 160)">
+                            <ellipse cx="0" cy="42" rx="110" ry="12" fill="#000000" opacity="0.8" filter="url(#carShadow)" />
+                            <g transform="translate(-70, 35)"><circle r="22" fill="#0f172a" /><circle r="20" fill="url(#rimGrad)" /></g>
+                            <g transform="translate(70, 35)"><circle r="22" fill="#0f172a" /><circle r="20" fill="url(#rimGrad)" /></g>
+                            <path d="M -110 20 C -110 20, -90 -35, 0 -45 C 60 -50, 100 -20, 125 10 C 130 15, 130 35, 110 35 L 90 35 Q 70 35 70 15 Q 70 -5 100 -5 L -100 -5 Q -70 -5 -70 15 Q -70 35 -90 35 Z" fill="url(#carBodyGrad)" stroke="#334155" strokeWidth="0.5" />
+                            <path d="M -50 -5 L -20 -35 L 50 -38 L 80 -10 L -50 -5 Z" fill="url(#carGlassGrad)" stroke="#1e293b" strokeWidth="0.5" />
+                            <path d="M -90 35 L 90 35 L 85 25 L -85 25 Z" fill="#0f172a" />
+                            <path d="M 115 12 L 128 15 L 120 20" fill="#ffffff" filter="url(#lightGlow)" />
+                            <path d="M 115 12 L 128 15" stroke="#22d3ee" strokeWidth="1" filter="url(#lightGlow)" />
+                            <path d="M -110 20 L -100 22 L -100 18" stroke="#ef4444" strokeWidth="2" strokeLinecap="round" filter="url(#lightGlow)" />
+                            {isCharging && (<path d="M -80 25 L 80 25" stroke="#00f3ff" strokeWidth="1" strokeDasharray="120 240" className="animate-[dash_2s_linear_infinite]" filter="url(#lightGlow)" opacity="0.8" />)}
+                            <g transform="translate(-70, 35)"><circle r="22" fill="none" stroke="#0f172a" strokeWidth="4" /><circle r="18" fill="#1e293b" /><circle r="16" fill="none" stroke="#94a3b8" strokeWidth="1" /><path d="M 0 -16 L 0 16 M -14 -8 L 14 8 M -14 8 L 14 -8" stroke="#64748b" strokeWidth="2" /><circle r="4" fill="#0f172a" /><circle r="18" fill="none" stroke="#00f3ff" strokeWidth="1" opacity={isCharging ? "0.6" : "0"} filter="url(#lightGlow)" /></g>
+                            <g transform="translate(70, 35)"><circle r="22" fill="none" stroke="#0f172a" strokeWidth="4" /><circle r="18" fill="#1e293b" /><circle r="16" fill="none" stroke="#94a3b8" strokeWidth="1" /><path d="M 0 -16 L 0 16 M -14 -8 L 14 8 M -14 8 L 14 -8" stroke="#64748b" strokeWidth="2" /><circle r="4" fill="#0f172a" /><circle r="18" fill="none" stroke="#00f3ff" strokeWidth="1" opacity={isCharging ? "0.6" : "0"} filter="url(#lightGlow)" /></g>
+                            <g transform="translate(-80, 5)"><rect x="0" y="0" width="10" height="10" rx="1" fill="#0f172a" stroke="#334155" /><circle cx="5" cy="5" r="2" fill={isCharging ? "#22c55e" : "#334155"} filter="url(#lightGlow)" className="transition-colors duration-300" /></g>
+                            <g transform="translate(125, 25)"><ellipse cx="0" cy="0" rx="2" ry="5" fill="#22d3ee" opacity="0.8" filter="url(#lightGlow)"><animate attributeName="cy" values="-5;5;-5" dur="1s" repeatCount="indefinite" /><animate attributeName="opacity" values="0;1;0" dur="1s" repeatCount="indefinite" /></ellipse></g>
+                            {isCharging && (<rect x="-60" y="38" width="120" height="4" rx="2" fill="url(#cableGradient)" opacity="0.3" filter="url(#lightGlow)"><animate attributeName="opacity" values="0.2;0.5;0.2" dur="2s" repeatCount="indefinite" /></rect>)}
+                            {isFan && (<g transform="translate(100, 25)"><path d="M 0 0 L -5 5 M -3 0 L -8 5" stroke="#sky-400" strokeWidth="1" opacity="0.6"><animateTransform attributeName="transform" type="translate" values="0 0; -5 0" dur="0.5s" repeatCount="indefinite" /></path></g>)}
+                        </g>
+                        {isCharging ? (
+                            <g filter="url(#lightGlow)">
+                                <path d={cablePath} fill="none" stroke="url(#cableGradient)" strokeWidth={trailWidth * 2.5} strokeLinecap="round" opacity={intensity * 0.6} />
+                                <path d={cablePath} fill="none" stroke="#ffffff" strokeWidth="3" strokeLinecap="round" strokeDasharray="10 30" className="animate-[dash_0.5s_linear_infinite]" style={{ animationDuration: animDuration }} />
+                                <path d="M 90 140 C 95 210, 160 255, 200 210 S 280 255, 305 170" fill="none" stroke="#4ade80" strokeWidth="1.5" strokeDasharray="20 100" opacity="0.8" className="animate-[dash_1s_linear_infinite]" />
+                            </g>
+                        ) : (
+                            <path d={cablePath} fill="none" stroke="#1e293b" strokeWidth="3" strokeDasharray="5 5" />
+                        )}
+                        <g transform="translate(420, 50)">
+                            <path d="M 0 0 L 120 0 L 130 10 L 130 90 L 10 90 L 0 80 Z" fill="rgba(15, 23, 42, 0.8)" stroke="#22d3ee" strokeWidth="1" filter="url(#lightGlow)" opacity="0.9" />
+                            <text x="10" y="20" fill="#22d3ee" fontSize="12" fontFamily="monospace" fontWeight="bold">SMART CHARGE</text>
+                            <text x="10" y="45" fill={isCharging ? "#4ade80" : "#94a3b8"} fontSize="32" fontFamily="monospace" fontWeight="bold">{Math.floor(batteryLevel)}%</text>
+                            <rect x="10" y="55" width="110" height="6" rx="2" fill="#1e293b" />
+                            <rect x="10" y="55" width={batteryLevel * 1.1} height="6" rx="2" fill={isCharging ? "#22c55e" : "#3b82f6"} filter="url(#lightGlow)" />
+                            <text x="10" y="75" fill="#e2e8f0" fontSize="10" fontFamily="monospace" fontWeight="bold">POWER: {isCharging ? `${(currentLimit * 230 / 1000).toFixed(1)} kW` : "STANDBY"}</text>
+                            <text x="10" y="87" fill="#e2e8f0" fontSize="10" fontFamily="monospace" fontWeight="bold">ETA: {isCharging ? `${Math.floor((100-batteryLevel)/currentLimit * 20)} min` : "--"}</text>
+                            <path d="M 0 80 L -20 110" stroke="#22d3ee" strokeWidth="0.5" strokeDasharray="2 2" opacity="0.5" />
+                        </g>
+                        {isError && (
+                            <g transform="translate(300, 150)">
+                                <rect x="-60" y="-20" width="120" height="40" fill="rgba(0,0,0,0.8)" rx="4" />
+                                <text x="0" y="5" textAnchor="middle" fill="#ef4444" fontSize="14" fontFamily="monospace" fontWeight="bold" className="animate-pulse">SYSTEM FAULT</text>
+                                <path d="M -50 -15 L 50 -15 M -50 15 L 50 15" stroke="#ef4444" strokeWidth="1" />
+                            </g>
+                        )}
+                    </svg>
+                </div>
+            );
+        };
+
+        // 4. Oscilloscope Component
+        const Oscilloscope = ({ state, dutyCycle }) => {
+            const canvasRef = useRef(null);
+            
+            useEffect(() => {
+                const canvas = canvasRef.current;
+                if (!canvas) return;
+                const parent = canvas.parentElement;
+                canvas.width = parent.clientWidth;
+                canvas.height = parent.clientHeight;
+
+                const ctx = canvas.getContext('2d');
+                let animationFrameId;
+                let offset = 0;
+
+                const render = () => {
+                const width = canvas.width;
+                const height = canvas.height;
+                const midY = height / 2;
+                const scaleY = height / 28;
+
+                ctx.fillStyle = '#0f172a';
+                ctx.fillRect(0, 0, width, height);
+
+                ctx.strokeStyle = '#1e293b';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                for (let x = 0; x < width; x += 40) { ctx.moveTo(x, 0); ctx.lineTo(x, height); }
+                for (let y = 0; y < height; y += 20) { ctx.moveTo(0, y); ctx.lineTo(width, y); }
+                ctx.stroke();
+
+                const levels = [12, 9, 6, 3, 0, -12];
+                ctx.textAlign = 'right';
+                
+                levels.forEach(v => {
+                    const y = midY - (v * scaleY);
+                    
+                    ctx.strokeStyle = v === 0 ? '#64748b' : '#1e293b';
+                    ctx.setLineDash(v === 0 ? [5, 5] : []);
+                    ctx.lineWidth = v === 0 ? 1 : 0.5;
+                    ctx.beginPath();
+                    ctx.moveTo(35, y); 
+                    ctx.lineTo(width, y);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+
+                    let isCurrent = false;
+                    if (state === 'A' && v === 12) isCurrent = true;
+                    if (state === 'B' && v === 9) isCurrent = true;
+                    if (state === 'C' && v === 6) isCurrent = true;
+                    if (state === 'D' && v === 3) isCurrent = true;
+                    if (state === 'E' && v === 0) isCurrent = true;
+                    if (state === 'F' && v === -12) isCurrent = true;
+
+                    ctx.fillStyle = isCurrent ? '#06b6d4' : '#94a3b8'; 
+                    ctx.font = isCurrent ? 'bold 14px monospace' : '12px monospace';
+                    ctx.fillText(`${v > 0 ? '+' : ''}${v}V`, 32, y + 4);
+                });
+
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+
+                const period = width / 4; 
+                const duty = dutyCycle;
+
+                if (state === 'A') {
+                    ctx.strokeStyle = '#ef4444';
+                    const y = midY - (12 * scaleY);
+                    ctx.moveTo(0, y); ctx.lineTo(width, y);
+                } else if (state === 'E') {
+                    ctx.strokeStyle = '#ef4444';
+                    const y = midY;
+                    ctx.moveTo(0, y); ctx.lineTo(width, y);
+                } else if (state === 'F') {
+                    ctx.strokeStyle = '#9333ea';
+                    const y = midY - (-12 * scaleY);
+                    ctx.moveTo(0, y); ctx.lineTo(width, y);
+                } else {
+                    let color = '#f97316';
+                    let highV = 9;
+                    if (state === 'B') { highV = 9; color = '#f97316'; }
+                    if (state === 'C') { highV = 6; color = '#4ade80'; }
+                    if (state === 'D') { highV = 3; color = '#38bdf8'; }
+
+                    ctx.strokeStyle = color;
+                    const highY = midY - (highV * scaleY);
+                    const lowY = midY - (-12 * scaleY);
+
+                    ctx.moveTo(0, highY);
+                    for (let x = -period; x < width + period; x++) {
+                        const localX = (x + offset) % period;
+                        const isHigh = localX < (period * duty);
+                        const y = isHigh ? highY : lowY;
+                        ctx.lineTo(x, y);
+                    }
+                    offset += 2;
+                }
+                ctx.stroke();
+                
+                animationFrameId = requestAnimationFrame(render);
+                };
+
+                render();
+                
+                const resizeObserver = new ResizeObserver(() => {
+                    canvas.width = parent.clientWidth;
+                    canvas.height = parent.clientHeight;
+                });
+                resizeObserver.observe(parent);
+
+                return () => {
+                    cancelAnimationFrame(animationFrameId);
+                    resizeObserver.disconnect();
+                };
+            }, [state, dutyCycle]);
+
+            return (
+                <div className="w-full h-full relative bg-slate-900 border border-slate-700 rounded overflow-hidden shadow-inner">
+                    <canvas ref={canvasRef} className="w-full h-full block" />
+                    <div className="absolute top-1 left-10 text-xs font-bold font-mono text-cyan-400 bg-slate-950/80 px-2 py-0.5 rounded border border-cyan-900">
+                        {state === 'A' ? 'DC 12V' : `PWM ${(dutyCycle*100).toFixed(0)}%`}
+                    </div>
+                </div>
+            );
+        };
+
+        // 5. Plug Pinout Diagram
+        const PlugComparison = () => {
+            return (
+                <div className="flex-1 flex flex-col justify-center gap-2 min-h-0 overflow-y-auto custom-scrollbar pr-1">
+                    <svg width="0" height="0" className="absolute">
+                        <defs>
+                            <linearGradient id="metal-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stopColor="#f1f5f9" />
+                                <stop offset="50%" stopColor="#94a3b8" />
+                                <stop offset="100%" stopColor="#475569" />
+                            </linearGradient>
+                            <radialGradient id="hole-grad" cx="50%" cy="50%" r="50%">
+                                <stop offset="80%" stopColor="#0f172a" />
+                                <stop offset="100%" stopColor="#334155" />
+                            </radialGradient>
+                            <radialGradient id="plastic-grad" cx="30%" cy="30%" r="70%">
+                                <stop offset="0%" stopColor="#334155" />
+                                <stop offset="100%" stopColor="#020617" />
+                            </radialGradient>
+                        </defs>
+                    </svg>
+
+                    {/* Type 1 */}
+                    <div className="flex items-center gap-3 bg-slate-900/50 p-2 rounded-lg border border-slate-800 shrink-0">
+                        <div className="relative w-14 h-14 flex-none">
+                            <svg viewBox="0 0 100 100" className="w-full h-full drop-shadow-lg">
+                                <circle cx="50" cy="50" r="48" fill="url(#plastic-grad)" stroke="#475569" strokeWidth="2" />
+                                <path d="M 40 10 L 60 10 L 60 20 L 40 20 Z" fill="#1e293b" />
+                                <circle cx="30" cy="35" r="9" fill="url(#metal-grad)" /> <circle cx="30" cy="35" r="7" fill="url(#hole-grad)" />
+                                <text x="30" y="38" textAnchor="middle" fontSize="8" fill="#f8fafc" fontWeight="bold">L1</text>
+                                <circle cx="70" cy="35" r="9" fill="url(#metal-grad)" /> <circle cx="70" cy="35" r="7" fill="url(#hole-grad)" />
+                                <text x="70" y="38" textAnchor="middle" fontSize="8" fill="#f8fafc" fontWeight="bold">N</text>
+                                <circle cx="50" cy="75" r="9" fill="url(#metal-grad)" /> <circle cx="50" cy="75" r="7" fill="url(#hole-grad)" />
+                                <text x="50" y="78" textAnchor="middle" fontSize="8" fill="#22c55e" fontWeight="bold">PE</text>
+                                <circle cx="72" cy="55" r="6" fill="url(#metal-grad)" /> <circle cx="72" cy="55" r="4" fill="url(#hole-grad)" stroke="#06b6d4" strokeWidth="1" />
+                                <text x="85" y="58" fontSize="10" fill="#22d3ee" fontWeight="bold">CP</text>
+                                <circle cx="28" cy="55" r="6" fill="url(#metal-grad)" /> <circle cx="28" cy="55" r="4" fill="url(#hole-grad)" stroke="#a855f7" strokeWidth="1" />
+                                <text x="10" y="58" fontSize="10" fill="#c084fc" fontWeight="bold">PP</text>
+                            </svg>
+                        </div>
+                        <div className="flex-1 min-w-0">
+                            <h4 className="text-xs font-bold text-white truncate">Type 1 (J1772)</h4>
+                            <p className="text-[10px] text-slate-300 font-bold truncate">AC Single Phase</p>
+                            <p className="text-[10px] text-slate-400 truncate">Japan / North America</p>
+                        </div>
+                    </div>
+
+                    {/* Type 2 */}
+                    <div className="flex items-center gap-3 bg-slate-900/50 p-2 rounded-lg border border-slate-800 shrink-0">
+                        <div className="relative w-14 h-14 flex-none">
+                            <svg viewBox="0 0 100 100" className="w-full h-full drop-shadow-lg">
+                                <path d="M 20 30 Q 50 10 80 30 A 45 45 0 1 1 20 30" fill="url(#plastic-grad)" stroke="#475569" strokeWidth="2" />
+                                <circle cx="25" cy="28" r="6" fill="url(#metal-grad)" /> <circle cx="25" cy="28" r="4" fill="url(#hole-grad)" stroke="#a855f7" strokeWidth="1" />
+                                <text x="12" y="30" fontSize="10" fill="#c084fc" fontWeight="bold">PP</text>
+                                <circle cx="75" cy="28" r="6" fill="url(#metal-grad)" /> <circle cx="75" cy="28" r="4" fill="url(#hole-grad)" stroke="#06b6d4" strokeWidth="1" />
+                                <text x="85" y="30" fontSize="10" fill="#22d3ee" fontWeight="bold">CP</text>
+                                <circle cx="20" cy="50" r="8" fill="url(#metal-grad)" /> <circle cx="20" cy="50" r="6" fill="url(#hole-grad)" />
+                                <text x="20" y="53" textAnchor="middle" fontSize="6" fill="#f8fafc" fontWeight="bold">L1</text>
+                                <circle cx="80" cy="50" r="8" fill="url(#metal-grad)" /> <circle cx="80" cy="50" r="6" fill="url(#hole-grad)" />
+                                <text x="80" y="53" textAnchor="middle" fontSize="6" fill="#f8fafc" fontWeight="bold">N</text>
+                                <circle cx="35" cy="75" r="8" fill="url(#metal-grad)" /> <circle cx="35" cy="75" r="6" fill="url(#hole-grad)" />
+                                <text x="35" y="78" textAnchor="middle" fontSize="6" fill="#f8fafc" fontWeight="bold">L3</text>
+                                <circle cx="65" cy="75" r="8" fill="url(#metal-grad)" /> <circle cx="65" cy="75" r="6" fill="url(#hole-grad)" />
+                                <text x="65" y="78" textAnchor="middle" fontSize="6" fill="#f8fafc" fontWeight="bold">L2</text>
+                                <circle cx="50" cy="55" r="8" fill="url(#metal-grad)" /> <circle cx="50" cy="55" r="6" fill="url(#hole-grad)" />
+                                <text x="50" y="58" textAnchor="middle" fontSize="6" fill="#22c55e" fontWeight="bold">PE</text>
+                            </svg>
+                        </div>
+                        <div className="flex-1 min-w-0">
+                            <h4 className="text-xs font-bold text-white truncate">Type 2 (Mennekes)</h4>
+                            <p className="text-[10px] text-slate-300 font-bold truncate">AC Three Phase</p>
+                            <p className="text-[10px] text-slate-400 truncate">Europe / Thailand</p>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const DutyControl = ({ dutyCycle, setDutyCycle, currentLimit }) => {
+            const options = [
+                { duty: 0.10, amps: 6, label: "10%" },
+                { duty: 0.16, amps: 10, label: "16%" },
+                { duty: 0.25, amps: 16, label: "25%" },
+                { duty: 0.40, amps: 24, label: "40%" },
+                { duty: 0.53, amps: 32, label: "53%" },
+                { duty: 0.66, amps: 40, label: "66%" },
+                { duty: 0.83, amps: 50, label: "83%" },
+                { duty: 0.96, amps: 63, label: "96%" },
+            ];
+
+            return (
+                <div className="flex flex-col gap-2 h-full min-h-0">
+                    <div className="flex items-center gap-2 mb-1 shrink-0">
+                        <Sliders size={14} className="text-cyan-400" />
+                        <h4 className="text-sm font-bold text-cyan-300 font-thai">Current Limit (PWM)</h4>
+                    </div>
+                    <div className="flex-1 grid grid-cols-2 gap-1.5 overflow-y-auto custom-scrollbar pr-1">
+                        {options.map((opt) => (
+                        <button
+                            key={opt.amps}
+                            onClick={() => setDutyCycle(opt.duty, opt.amps)}
+                            className={`flex items-center justify-between px-3 py-1.5 rounded border transition-all duration-200 text-xs h-min
+                            ${currentLimit === opt.amps 
+                                ? 'bg-cyan-950/60 border-cyan-400 text-cyan-300 shadow-[0_0_8px_rgba(6,182,212,0.3)]' 
+                                : 'bg-slate-900 border-slate-700 text-slate-400 hover:bg-slate-800'
+                            }`}
+                        >
+                            <span className="font-bold text-sm">{opt.amps}A</span>
+                            <span className="text-xs opacity-90 font-bold">{opt.label}</span>
+                        </button>
+                        ))}
+                    </div>
+                </div>
+            );
+        };
+
+        const GeminiAssistant = ({ state, currentLimit, batteryLevel }) => {
+            const [userKey, setUserKey] = useState("");
+            const [analysis, setAnalysis] = useState("");
+            const [loading, setLoading] = useState(false);
+            const [isSpeaking, setIsSpeaking] = useState(false);
+            const [showKeyInput, setShowKeyInput] = useState(false);
+
+            // Load key from storage on mount
+            useEffect(() => {
+                const storedKey = localStorage.getItem('gemini_api_key');
+                if (storedKey) {
+                    setUserKey(storedKey);
+                } else if (typeof apiKey !== 'undefined' && apiKey) { 
+                    // Fallback to system key if available (dev env)
+                    setUserKey(apiKey);
+                }
+            }, []);
+
+            const saveKey = (key) => {
+                setUserKey(key);
+                localStorage.setItem('gemini_api_key', key);
+                setShowKeyInput(false);
+            };
+
+            const speak = (text) => {
+                // Cancel any previous utterance
+                window.speechSynthesis.cancel();
+
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = 'th-TH'; // Try Thai first
+                
+                // Fallback voice logic can be added here if needed, but modern browsers usually handle lang well
+                
+                utterance.onstart = () => setIsSpeaking(true);
+                utterance.onend = () => setIsSpeaking(false);
+                utterance.onerror = (e) => {
+                    console.error("Speech error", e);
+                    setIsSpeaking(false);
+                };
+                
+                window.speechSynthesis.speak(utterance);
+            };
+
+            const analyzeState = async () => {
+                if (!userKey) {
+                    setShowKeyInput(true);
+                    return;
+                }
+
+                setLoading(true);
+                setAnalysis("");
+                window.speechSynthesis.cancel(); // Stop speaking while thinking
+                setIsSpeaking(false);
+                
+                const voltageMap = { 'A': '12V', 'B': '9V', 'C': '6V', 'D': '3V', 'E': '0V', 'F': '-12V' };
+                const v = voltageMap[state];
+
+                const prompt = `คุณคืออาจารย์สอนระบบชาร์จ EV อธิบายสถานะปัจจุบันสั้นๆ ไม่เกิน 2-3 ประโยค (ประมาณ 30 คำ) แบบกระชับและเป็นธรรมชาติ ให้เหมาะกับการฟัง:
+                - สถานะ Control Pilot: State ${state} (${v})
+                - PWM Duty Cycle: กำหนดกระแสไว้ที่ ${currentLimit}A
+                - แบตเตอรี่: ${Math.floor(batteryLevel)}%
+                อธิบายสิ่งที่เกิดขึ้นในวงจรตอนนี้และข้อควรระวังถ้ามี`;
+
+                try {
+                    const response = await fetch(
+                        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${userKey}`,
+                        {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+                        }
+                    );
+                    
+                    if (!response.ok) {
+                        const err = await response.json();
+                        throw new Error(err.error?.message || "API Error");
+                    }
+
+                    const data = await response.json();
+                    const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+                    if (text) {
+                        setAnalysis(text);
+                        speak(text);
+                    } else {
+                        setAnalysis("ไม่พบข้อมูลตอบกลับ");
+                    }
+                } catch (e) {
+                    setAnalysis("Error: " + e.message + ". โปรดตรวจสอบ API Key");
+                    // Optionally open input if unauthorized
+                    if(e.message.includes("API key")) setShowKeyInput(true);
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            return (
+                <div className="flex flex-col gap-2 h-full min-h-0 relative">
+                    <div className="flex justify-between items-center shrink-0">
+                        <h4 className="text-xs font-bold text-slate-300 flex items-center gap-2">
+                            AI INSTRUCTOR
+                            {isSpeaking && (
+                                <div className="sound-wave flex items-end gap-0.5 h-3 ml-2">
+                                    <div className="bar w-0.5 bg-cyan-400 h-full animate-[sound_0.4s_infinite_alternate]"></div>
+                                    <div className="bar w-0.5 bg-cyan-400 h-full animate-[sound_0.5s_infinite_alternate]"></div>
+                                    <div className="bar w-0.5 bg-cyan-400 h-full animate-[sound_0.3s_infinite_alternate]"></div>
+                                    <div className="bar w-0.5 bg-cyan-400 h-full animate-[sound_0.6s_infinite_alternate]"></div>
+                                </div>
+                            )}
+                        </h4>
+                        <div className="flex gap-2">
+                             <button 
+                                onClick={() => setShowKeyInput(!showKeyInput)}
+                                className="p-1 text-slate-400 hover:text-white"
+                                title="ตั้งค่า API Key"
+                            >
+                                <Settings size={12} />
+                            </button>
+                            <button 
+                                onClick={analyzeState}
+                                disabled={loading}
+                                className="flex items-center gap-1 px-2 py-1 bg-gradient-to-r from-purple-600 to-blue-600 rounded text-[10px] font-bold text-white hover:opacity-90 transition-all disabled:opacity-50 shadow-md border border-white/10"
+                            >
+                                {loading ? <span className="animate-spin">⌛</span> : <Volume2 size={12} />}
+                                {loading ? "Thinking..." : "วิเคราะห์ (เสียง)"}
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div className="flex-1 bg-slate-900/50 rounded border border-slate-700 p-2 overflow-y-auto custom-scrollbar text-[10px] text-slate-300 font-thai leading-relaxed relative">
+                        {showKeyInput ? (
+                            <div className="absolute inset-0 bg-slate-900 p-2 flex flex-col gap-2 z-10">
+                                <span className="text-cyan-400 font-bold">ใส่ Gemini API Key:</span>
+                                <input 
+                                    type="password" 
+                                    className="bg-slate-800 border border-slate-600 rounded p-1 text-white w-full"
+                                    placeholder="วาง API Key ที่นี่..."
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') saveKey(e.target.value);
+                                    }}
+                                    onBlur={(e) => {
+                                         if(e.target.value) saveKey(e.target.value);
+                                    }}
+                                    defaultValue={userKey}
+                                />
+                                <button onClick={() => setShowKeyInput(false)} className="text-xs text-slate-500 hover:text-white self-end">ปิด</button>
+                            </div>
+                        ) : null}
+
+                        {analysis ? (
+                            <div className="markdown-body">
+                                {analysis}
+                            </div>
+                        ) : (
+                            <div className="flex flex-col items-center justify-center h-full text-slate-500 opacity-50 gap-2">
+                                <Sparkles size={24} />
+                                <span className="text-center">
+                                    {userKey ? "กดปุ่มเพื่อให้อาจารย์ AI\nอธิบายสถานะเป็นเสียงพูด" : "กรุณาตั้งค่า API Key\nเพื่อใช้งาน AI Instructor"}
+                                </span>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        };
+
+        // --- Main App Component ---
+
+        const App = () => {
+            const [state, setState] = useState('A');
+            const [dutyCycle, setDutyCycleState] = useState(0.50);
+            const [currentLimit, setCurrentLimit] = useState(32);
+            const [batteryLevel, setBatteryLevel] = useState(20);
+
+            const handleSetDuty = (duty, amps) => {
+                setDutyCycleState(duty);
+                setCurrentLimit(amps);
+            };
+
+            const getColorByState = (s) => {
+                switch(s) {
+                case 'A': return 'red';
+                case 'B': return 'orange';
+                case 'C': return 'green';
+                case 'D': return 'sky';
+                case 'E': return 'red';
+                case 'F': return 'purple';
+                default: return 'blue';
+                }
+            };
+
+            // Charging Simulation Loop
+            useEffect(() => {
+                let interval;
+                if (state === 'C' || state === 'D') {
+                    interval = setInterval(() => {
+                        setBatteryLevel(prev => {
+                            if (prev >= 100) return 100;
+                            const chargeRate = currentLimit * 0.005; 
+                            return Math.min(prev + chargeRate, 100);
+                        });
+                    }, 50);
+                }
+                return () => clearInterval(interval);
+            }, [state, currentLimit]);
+
+            useEffect(() => {
+                if (batteryLevel >= 100 && (state === 'C' || state === 'D')) {
+                    setState('B');
+                }
+            }, [batteryLevel, state]);
+
+            useEffect(() => {
+                if (state === 'A') {
+                    setBatteryLevel(20);
+                }
+            }, [state]);
+
+            const stateButtons = [
+                { id: 'A', v: '12V', label: 'Disconnected', icon: ZapOff, color: 'red' },
+                { id: 'B', v: '9V', label: 'Connected', icon: MessageSquare, color: 'orange' },
+                { id: 'C', v: '6V', label: 'Charging', icon: Activity, color: 'green' },
+                { id: 'D', v: '3V', label: 'Ventilation', icon: Fan, color: 'sky' },
+                { id: 'E', v: '0V', label: 'Error', icon: Skull, color: 'red' },
+                { id: 'F', v: '-12V', label: 'Fault', icon: AlertTriangle, color: 'purple' },
+            ];
+
+            const legendItems = [
+                { color: 'bg-cyan-400', label: 'CP Signal' },
+                { color: 'bg-red-500', label: 'A: Open' },
+                { color: 'bg-orange-500', label: 'B: Ready' },
+                { color: 'bg-green-500', label: 'C: Charge' },
+                { color: 'bg-sky-500', label: 'D: Vent' },
+                { color: 'bg-red-900', label: 'E: Error' },
+                { color: 'bg-purple-600', label: 'F: Fault' },
+            ];
+
+            return (
+                <div className="h-full flex flex-col p-2 bg-slate-950 text-slate-100 overflow-hidden">
+                    {/* Header */}
+                    <header className="flex-none flex justify-between items-center px-2 mb-2 border-b border-slate-800 pb-2 overflow-hidden">
+                        <div className="flex items-center gap-3 overflow-hidden">
+                            <BatteryCharging className="w-8 h-8 text-cyan-400 flex-shrink-0" />
+                            <div className="flex flex-col justify-center">
+                                <h1 className="text-2xl text-white font-thai font-black italic tracking-tighter leading-none flex items-center gap-2">
+                                    EV CHARGING <span className="text-cyan-400 font-light not-italic">SIMULATOR</span>
+                                </h1>
+                                <span className="text-sm font-bold text-slate-100 mt-1 truncate">
+                                    สื่อการเรียนการสอนทางด้านยานยนต์ไฟฟ้า จัดทำโดย อาจารย์ มนัส หมิดหวัง สาขาช่างเทคนิคระบบอัตโนมัติและหุ่นยนต์ (PNU)
+                                </span>
+                            </div>
+                        </div>
+                        <div className="px-3 py-1 bg-slate-900 border border-slate-700 rounded text-sm font-bold text-cyan-400 font-mono animate-pulse flex-shrink-0 ml-4">
+                            IEC 61851-1
+                        </div>
+                    </header>
+
+                    {/* Main 3-Column Layout */}
+                    <div className="flex-1 min-h-0 grid grid-cols-12 gap-3">
+                        
+                        {/* COLUMN 1: CONTROLS (25%) */}
+                        <div className="col-span-3 flex flex-col gap-3 h-full">
+                            {/* Voltage Ladder */}
+                            <NeonCard title="01 // STATE CONTROL" color="orange" className="flex-1" contentClassName="flex flex-col gap-2">
+                                <div className="flex-1 flex flex-col justify-between gap-1">
+                                    {stateButtons.map((btn) => {
+                                        const isActive = state === btn.id;
+                                        const Icon = btn.icon;
+                                        return (
+                                            <button 
+                                                key={btn.id}
+                                                onClick={() => setState(btn.id)}
+                                                className={`flex-1 flex items-center justify-between px-3 rounded border-2 transition-all duration-200 group
+                                                ${isActive 
+                                                    ? `bg-${btn.color}-950/40 border-${btn.color}-500 shadow-[0_0_10px_rgba(255,255,255,0.15)]` 
+                                                    : 'bg-slate-900 border-slate-800 hover:border-slate-600'}`}
+                                            >
+                                                <div className="flex items-center gap-3">
+                                                    <Icon size={18} className={isActive ? `text-${btn.color}-400` : 'text-slate-400'} />
+                                                    <div className="text-left">
+                                                        <div className={`font-mono text-lg font-black ${isActive ? `text-${btn.color}-400` : 'text-slate-300'}`}>{btn.v}</div>
+                                                    </div>
+                                                </div>
+                                                <div className={`text-xs font-bold uppercase font-mono ${isActive ? 'text-white' : 'text-slate-400'}`}>{btn.label}</div>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </NeonCard>
+                            
+                            {/* Duty Cycle Control */}
+                            <NeonCard title="02 // PWM CONTROL" color="green" className="h-[40%]">
+                                <DutyControl dutyCycle={dutyCycle} setDutyCycle={handleSetDuty} currentLimit={currentLimit} />
+                            </NeonCard>
+                        </div>
+
+                        {/* COLUMN 2: VISUALIZATION (50%) */}
+                        <div className="col-span-6 flex flex-col gap-3 h-full">
+                            {/* Main Visual */}
+                            <NeonCard title="SIMULATION VIEW" color={getColorByState(state)} className="h-[60%] relative" contentClassName="flex flex-col">
+                                <GlowingEV state={state} currentLimit={currentLimit} batteryLevel={batteryLevel} />
+                                <div className="absolute bottom-2 left-0 w-full text-center pointer-events-none">
+                                    {(state === 'C' || state === 'D') ? (
+                                        <span className="text-green-400 font-black animate-pulse font-mono tracking-widest text-sm bg-black/50 px-2 rounded">
+                                            CHARGING ACTIVE @ {currentLimit}A
+                                        </span>
+                                    ) : (
+                                        <span className="text-slate-400 font-bold font-mono text-xs bg-black/50 px-2 rounded">
+                                            WAITING FOR STATE C/D
+                                        </span>
+                                    )}
+                                </div>
+                            </NeonCard>
+
+                            {/* Oscilloscope */}
+                            <NeonCard title="CP OSCILLOSCOPE" color="blue" className="h-[40%]" contentClassName="flex flex-col">
+                                <Oscilloscope state={state} dutyCycle={dutyCycle} />
+                            </NeonCard>
+                        </div>
+
+                        {/* COLUMN 3: INFO (25%) */}
+                        <div className="col-span-3 flex flex-col gap-3 h-full">
+                            {/* AI Instructor (Replaces Intro Text) */}
+                            <NeonCard title="INFO" color="blue" className="h-[30%]" contentClassName="flex flex-col">
+                                <GeminiAssistant state={state} currentLimit={currentLimit} batteryLevel={batteryLevel} />
+                            </NeonCard>
+
+                            {/* Plug Hardware - Adjusted Height */}
+                            <NeonCard title="HARDWARE" color="purple" className="h-[40%]" contentClassName="flex flex-col">
+                                <PlugComparison />
+                                <div className="mt-auto pt-2 space-y-1 bg-slate-900/50 p-2 rounded shrink-0 border-t border-slate-800">
+                                    <div className="flex items-start gap-2 text-xs font-thai">
+                                        <span className="text-cyan-400 font-black min-w-[20px]">CP</span>
+                                        <span className="text-white font-bold">สั่งการ (PWM)</span>
+                                    </div>
+                                    <div className="flex items-start gap-2 text-xs font-thai">
+                                        <span className="text-purple-400 font-black min-w-[20px]">PP</span>
+                                        <span className="text-white font-bold">เช็คการเสียบ</span>
+                                    </div>
+                                </div>
+                            </NeonCard>
+
+                            {/* Legend / Status Bar */}
+                            <NeonCard title="STATUS MAP" color="sky" className="h-[30%]" contentClassName="flex flex-col justify-center">
+                                <div className="grid grid-cols-2 gap-2">
+                                    {legendItems.map((item, idx) => (
+                                        <div key={idx} className="flex items-center gap-2">
+                                            <div className={`w-2.5 h-2.5 rounded-full ${item.color} shadow-[0_0_6px_currentColor]`}></div>
+                                            <span className="text-xs font-bold text-slate-200 font-mono">{item.label}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </NeonCard>
+                        </div>
+
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
